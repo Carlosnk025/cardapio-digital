@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Painel Admin</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  body{background:#f3f4f6;color:#111827;padding-bottom:40px}
+  .top{background:#1e293b;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+  .tabs{display:flex;background:#fff;border-bottom:1px solid #e5e7eb;overflow-x:auto}
+  .tab{flex:1;padding:12px;border:none;background:none;font-weight:700;font-size:13px;color:#6b7280;border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+  .tab.active{color:#2563eb;border-bottom-color:#2563eb}
+  .wrap{max-width:700px;margin:16px auto;padding:0 14px}
+  .card{background:#fff;padding:16px;border-radius:12px;box-shadow:0 1px 4px rgba(0,0,0,.06);margin-bottom:14px}
+  .field{width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;margin:6px 0 12px}
+  label{font-size:13px;font-weight:700;color:#374151}
+  .btn{background:#2563eb;color:#fff;border:none;padding:11px 16px;border-radius:8px;font-weight:700;font-size:14px;cursor:pointer;width:100%}
+  .btn-sm{padding:6px 12px;font-size:12px;width:auto}
+  .btn-red{background:#ef4444}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #f3f4f6}
+</style>
+</head>
+<body>
+<div id="loginView" class="wrap" style="margin-top:60px;max-width:380px">
+  <div class="card">
+    <h2 style="margin-bottom:10px">Painel Administrativo</h2>
+    <p style="font-size:13px;color:#6b7280;margin-bottom:12px">Senha inicial padrão: <strong>admin123</strong></p>
+    <input type="password" id="pwInput" class="field" placeholder="Digite a senha">
+    <button class="btn" onclick="doLogin()">Entrar no Painel</button>
+  </div>
+</div>
+
+<div id="appView" style="display:none">
+  <div class="top">
+    <strong>⚙️ Admin da Loja</strong>
+    <a href="/" target="_blank" style="color:#93c5fd;font-size:13px;text-decoration:none">Ver Loja ↗</a>
+  </div>
+  <div class="tabs">
+    <button class="tab active" onclick="showTab('orders',this)">📦 Pedidos</button>
+    <button class="tab" onclick="showTab('products',this)">🍔 Cardápio</button>
+    <button class="tab" onclick="showTab('gateway',this)">💳 Pix BunnyPay</button>
+    <button class="tab" onclick="showTab('store',this)">🏪 Loja</button>
+  </div>
+  <div class="wrap">
+    <div id="tab-orders"></div>
+    <div id="tab-products" style="display:none">
+      <div class="card">
+        <h3 style="margin-bottom:10px">Nova Categoria</h3>
+        <div style="display:flex;gap:8px">
+          <input id="catName" class="field" style="margin:0" placeholder="Ex: Lanches, Bebidas...">
+          <button class="btn" style="width:auto" onclick="addCat()">Criar</button>
+        </div>
+        <div id="catList" style="margin-top:10px"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:10px">Adicionar Produto</h3>
+        <label>Categoria</label><select id="pCat" class="field"></select>
+        <label>Nome do Produto</label><input id="pName" class="field" placeholder="Ex: Açaí 500ml">
+        <label>Descrição</label><input id="pDesc" class="field" placeholder="Descrição curta">
+        <label>Preço Base (em R$, ex: 29.90)</label><input id="pPrice" class="field" placeholder="29.90">
+        <label>Foto do Produto</label><input type="file" id="pFile" accept="image/*" class="field">
+        <label>Sabores / Opções (separados por vírgula)</label><input id="pFlavors" class="field" placeholder="Ex: Morango, Chocolate, Ninho">
+        <label>Adicionais (Nome:Valor separados por vírgula)</label><input id="pAddons" class="field" placeholder="Ex: Nutella:5.00, Granola:2.50">
+        <button class="btn" onclick="addProd()">Salvar Produto</button>
+      </div>
+      <div class="card"><h3 style="margin-bottom:10px">Produtos Cadastrados</h3><div id="prodList"></div></div>
+    </div>
+    <div id="tab-gateway" style="display:none">
+      <div class="card">
+        <h3 style="margin-bottom:8px">Conectar Gateway BunnyPay</h3>
+        <p style="font-size:13px;color:#6b7280;margin-bottom:12px">Cole sua <strong>Apikey</strong> gerada no painel da BunnyPay para ativar o QR Code Pix automático no checkout.</p>
+        <div id="gwStatus" style="margin-bottom:10px;font-size:13px;font-weight:700"></div>
+        <label>Chave API (Apikey BunnyPay)</label>
+        <input type="password" id="gwKey" class="field" placeholder="Cole sua Apikey aqui">
+        <button class="btn" onclick="saveGw()">Salvar Chave API</button>
+      </div>
+    </div>
+    <div id="tab-store" style="display:none">
+      <div class="card">
+        <h3 style="margin-bottom:10px">Configurações da Loja</h3>
+        <label>Nome da Loja</label><input id="sName" class="field">
+        <label>Taxa de Entrega (em R$, ex: 23.90)</label><input id="sFee" class="field">
+        <label>Status da Loja</label>
+        <select id="sOpen" class="field"><option value="1">Aberto</option><option value="0">Fechado</option></select>
+        <label>Logo da Loja</label><input type="file" id="sLogo" accept="image/*" class="field">
+        <label>Banner da Loja</label><input type="file" id="sBanner" accept="image/*" class="field">
+        <button class="btn" onclick="saveStore()">Salvar Alterações</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const fmt = (c) => 'R$ ' + (c / 100).toFixed(2).replace('.', ',');
+let SETTINGS = {};
+async function checkAuth() {
+  const r = await fetch('/api/admin/me');
+  if (r.ok) { document.getElementById('loginView').style.display='none'; document.getElementById('appView').style.display='block'; loadAll(); }
+}
+async function doLogin() {
+  const r = await fetch('/api/admin/login', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ password: document.getElementById('pwInput').value }) });
+  if (r.ok) checkAuth(); else alert('Senha incorreta');
+}
+function showTab(name, btn) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  ['orders','products','gateway','store'].forEach(t => document.getElementById('tab-'+t).style.display = t===name?'block':'none');
+}
+async function uploadFile(input) {
+  if (!input.files || !input.files[0]) return null;
+  const data = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(input.files[0]); });
+  const r = await fetch('/api/admin/upload', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ data }) });
+  const j = await r.json();
+  return j.path || null;
+}
+async function loadAll() {
+  const ro = await fetch('/api/admin/orders'); const orders = await ro.json();
+  document.getElementById('tab-orders').innerHTML = orders.length ? orders.map(o => '<div class="card"><div style="display:flex;justify-content:space-between"><strong>Pedido #' + o.id + ' • ' + o.customer_name + '</strong><strong style="color:#16a34a">' + fmt(o.total) + '</strong></div><div style="font-size:12px;color:#6b7280;margin:4px 0">CPF: ' + o.cpf + ' • Wpp: ' + o.whatsapp + '<br>End: ' + o.address.street + ', ' + o.address.number + ' - ' + o.address.neighborhood + '</div><div style="font-size:13px;margin:8px 0">' + o.items.map(i => i.qty + 'x ' + i.name + (i.flavor?' ('+i.flavor+')':'')).join('<br>') + '</div><select class="field" style="margin:0" onchange="setOrderSt(' + o.id + ',this.value)">' + ['aguardando_pagamento','pago','em_preparo','saiu_entrega','entregue','cancelado'].map(st => '<option value="' + st + '" ' + (o.status===st?'selected':'') + '>' + st.toUpperCase() + '</option>').join('') + '</select></div>').join('') : '<div class="card">Nenhum pedido ainda.</div>';
+
+  const rc = await fetch('/api/admin/categories'); const cats = await rc.json();
+  document.getElementById('pCat').innerHTML = cats.map(c => '<option value="' + c.id + '">' + c.name + '</option>').join('');
+  document.getElementById('catList').innerHTML = cats.map(c => '<div class="row"><span>' + c.name + '</span><button class="btn btn-sm btn-red" onclick="delCat(' + c.id + ')">Excluir</button></div>').join('');
+
+  const rp = await fetch('/api/admin/products'); const prods = await rp.json();
+  document.getElementById('prodList').innerHTML = prods.map(p => '<div class="row"><div><strong>' + p.name + '</strong><br><span style="font-size:12px;color:#6b7280">' + fmt(p.price) + '</span></div><button class="btn btn-sm btn-red" onclick="delProd(' + p.id + ')">Excluir</button></div>').join('');
+
+  const rg = await fetch('/api/admin/gateway'); const gw = await rg.json();
+  document.getElementById('gwStatus').innerHTML = gw.configured ? '✅ Chave BunnyPay configurada: <strong>' + gw.hint + '</strong>' : '⚠️ Nenhuma chave API configurada ainda.';
+
+  const rs = await fetch('/api/admin/settings'); SETTINGS = await rs.json();
+  document.getElementById('sName').value = SETTINGS.store_name;
+  document.getElementById('sFee').value = (SETTINGS.delivery_fee / 100).toFixed(2);
+  document.getElementById('sOpen').value = SETTINGS.open ? '1' : '0';
+}
+async function setOrderSt(id, status) {
+  await fetch('/api/admin/orders/' + id + '/status', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ status }) });
+}
+async function addCat() {
+  await fetch('/api/admin/categories', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ name: document.getElementById('catName').value }) });
+  document.getElementById('catName').value = ''; loadAll();
+}
+async function delCat(id) { await fetch('/api/admin/categories/' + id, { method:'DELETE' }); loadAll(); }
+async function addProd() {
+  const img = await uploadFile(document.getElementById('pFile'));
+  const flavors = document.getElementById('pFlavors').value.split(',').map(s=>s.trim()).filter(Boolean);
+  const addons = document.getElementById('pAddons').value.split(',').map(s => {
+    const [n, v] = s.split(':');
+    return n && n.trim() ? { name: n.trim(), price: Math.round(parseFloat((v||'0').replace(',','.')) * 100) } : null;
+  }).filter(Boolean);
+  const body = {
+    category_id: Number(document.getElementById('pCat').value),
+    name: document.getElementById('pName').value,
+    description: document.getElementById('pDesc').value,
+    price: Math.round(parseFloat(document.getElementById('pPrice').value.replace(',','.')) * 100),
+    image: img || '',
+    flavors, addons
+  };
+  const r = await fetch('/api/admin/products', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+  if (r.ok) { alert('Produto salvo!'); loadAll(); } else { const e = await r.json(); alert(e.error); }
+}
+async function delProd(id) { await fetch('/api/admin/products/' + id, { method:'DELETE' }); loadAll(); }
+async function saveGw() {
+  const r = await fetch('/api/admin/gateway', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ provider:'BunnyPay', api_key: document.getElementById('gwKey').value }) });
+  if (r.ok) { document.getElementById('gwKey').value=''; alert('Chave API BunnyPay salva com segurança!'); loadAll(); } else { const e = await r.json(); alert(e.error); }
+}
+async function saveStore() {
+  const logo = await uploadFile(document.getElementById('sLogo'));
+  const banner = await uploadFile(document.getElementById('sBanner'));
+  const body = {
+    store_name: document.getElementById('sName').value,
+    delivery_fee: Math.round(parseFloat(document.getElementById('sFee').value.replace(',','.')) * 100),
+    open: document.getElementById('sOpen').value === '1',
+    logo: logo || SETTINGS.logo || '',
+    banner: banner || SETTINGS.banner || ''
+  };
+  const r = await fetch('/api/admin/settings', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+  if (r.ok) { alert('Loja atualizada!'); loadAll(); }
+}
+checkAuth();
+</script>
+</body>
+</html>
