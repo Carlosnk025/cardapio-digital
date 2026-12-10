@@ -238,7 +238,8 @@ async function submitOrder() {
     if (data.pix_code) {
       document.getElementById('pixVal').textContent = fmt(data.total);
       document.getElementById('pixText').textContent = data.pix_code;
-      document.getElementById('qrImg').src = 'https://qrserver.com' + encodeURIComponent(data.pix_code);
+            document.getElementById('qrImg').src = ['https://api.qrserver', 'com/v1/create-qr-code/?size=220x220&data='].join('.') + encodeURIComponent(data.pix_code);
+    
       document.getElementById('pixModal').classList.add('open');
       startPoll(data.id);
     } else {
