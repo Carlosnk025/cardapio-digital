@@ -211,19 +211,14 @@ async function createOrder(b, req) {
     const host = req.headers.host || 'localhost';
     const postbackUrl = proto + '://' + host + '/api/webhook/bunnypay';
 
-        const resp = await fetch(STARKPAY_CASHIN_URL, {
+    const resp = await fetch(STARKPAY_CASHIN_URL, {
       method: 'POST',
       headers: {
         'Apikey': apiKey,
-        'apikey': apiKey,
-        'Authorization': 'Bearer ' + apiKey,
-        'X-Client-Id': 'carlosnk025',
         'Content-Type': 'application/json',
         'Accept': 'application/json'
       },
       body: JSON.stringify({
-        client_id: 'carlosnk025',
-        username: 'carlosnk025',
         nome: customer_name,
         cpf: cpf,
         valor: Number((total / 100).toFixed(2)),
@@ -232,6 +227,7 @@ async function createOrder(b, req) {
         device: /android/i.test(req.headers['user-agent'] || '') ? 'android' : /iphone|ipad|ipod/i.test(req.headers['user-agent'] || '') ? 'ios' : 'web'
       })
     });
+    
     
       
     
