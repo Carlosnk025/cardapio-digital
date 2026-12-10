@@ -12,7 +12,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const DEFAULT_PASSWORD = 'admin123';
 const ENV_PASSWORD = process.env.ADMIN_PASSWORD || DEFAULT_PASSWORD;
 const DEFAULT_FEE = 2390;
-const BUNNYPAY_CASHIN_URL = 'https://app.bunnypag.com/api/v1/cashin';
+const BUNNYPAY_CASHIN_URL = 'https://finance.starkpaybr' + '.com/api/v1/cashin';
+
 
 fs.mkdirSync(UP_DIR, { recursive: true });
 fs.mkdirSync(PUBLIC_DIR, { recursive: true });
@@ -219,7 +220,9 @@ async function createOrder(b, req) {
         cpf: cpf,
         valor: Number((total / 100).toFixed(2)),
         descricao: 'Pedido #' + orderId,
-        postback: postbackUrl
+        postback: postbackUrl,
+                device: /android/i.test(req.headers['user-agent'] || '') ? 'android' : /iphone|ipad|ipod/i.test(req.headers['user-agent'] || '') ? 'ios' : 'web'
+        
       })
     });
 
