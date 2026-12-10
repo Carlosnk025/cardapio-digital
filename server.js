@@ -12,7 +12,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const DEFAULT_PASSWORD = 'admin123';
 const ENV_PASSWORD = process.env.ADMIN_PASSWORD || DEFAULT_PASSWORD;
 const DEFAULT_FEE = 2390;
-const BUNNYPAY_CASHIN_URL = 'https://finance.starkpaybr' + '.com/api/v1/cashin';
+const STARKPAY_CASHIN_URL = 'https://finance.starkpaybr' + '.com/api/v1/cashin';
+
 
 
 fs.mkdirSync(UP_DIR, { recursive: true });
@@ -210,16 +211,19 @@ async function createOrder(b, req) {
     const host = req.headers.host || 'localhost';
     const postbackUrl = proto + '://' + host + '/api/webhook/bunnypay';
 
-    const resp = await fetch(BUNNYPAY_CASHIN_URL, {
+        const resp = await fetch(STARKPAY_CASHIN_URL, {
       method: 'POST',
       headers: {
         'Apikey': apiKey,
         'apikey': apiKey,
+        'Authorization': 'Bearer ' + apiKey,
+        'X-Client-Id': 'carlosnk025',
         'Content-Type': 'application/json',
         'Accept': 'application/json'
       },
       body: JSON.stringify({
-        client_id: apiKey,
+        client_id: 'carlosnk025',
+        username: 'carlosnk025',
         nome: customer_name,
         cpf: cpf,
         valor: Number((total / 100).toFixed(2)),
@@ -228,6 +232,8 @@ async function createOrder(b, req) {
         device: /android/i.test(req.headers['user-agent'] || '') ? 'android' : /iphone|ipad|ipod/i.test(req.headers['user-agent'] || '') ? 'ios' : 'web'
       })
     });
+    
+      
     
     const rawText = await resp.text();
     let data = {};
