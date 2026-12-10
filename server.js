@@ -201,7 +201,9 @@ async function createOrder(b, req) {
   if (!encKey) throw new HttpError(400, 'Chave API da BunnyPay não configurada no painel /admin.');
 
   let apiKey = '';
-  try { apiKey = decrypt(encKey); } catch { throw new HttpError(500, 'Erro ao ler chave API. Salve novamente no painel /admin.'); }
+    try { apiKey = decrypt(encKey).replace(/\s+/g, ''); } catch { throw new HttpError(500, 'Erro ao ler chave API. Salve novamente no painel /admin.'); }
+  
+       
 
   if (apiKey) {
     const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
@@ -233,8 +235,9 @@ async function createOrder(b, req) {
 
     const pixCode = data.pix || data.qrcode || data.qr_code || data.emv || data.copy_paste || (data.data && (data.data.pix || data.data.qrcode || data.data.emv)) || '';
     if (!resp.ok || !pixCode) {
-      console.error('[BunnyPay Erro]', resp.status, rawText);
-      throw new HttpError(502, 'BunnyPay (' + resp.status + '): ' + (data.message || data.error || rawText.slice(0, 180) || 'Resposta vazia'));
+            throw new HttpError(502, 'StarkPay (' + resp.status + ') [chave: ' + apiKey.slice(0, 8) + '... (' + apiKey.length + ' chars)]: ' + (data.message || data.error || rawText.slice(0, 140)));
+      
+      
     }
 
     tx_id = String(data.id || (data.data && data.data.id) || '');
