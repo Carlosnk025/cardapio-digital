@@ -212,20 +212,21 @@ async function createOrder(b, req) {
       method: 'POST',
       headers: {
         'Apikey': apiKey,
+        'apikey': apiKey,
         'Content-Type': 'application/json',
         'Accept': 'application/json'
       },
       body: JSON.stringify({
+        client_id: apiKey,
         nome: customer_name,
         cpf: cpf,
         valor: Number((total / 100).toFixed(2)),
         descricao: 'Pedido #' + orderId,
         postback: postbackUrl,
-                device: /android/i.test(req.headers['user-agent'] || '') ? 'android' : /iphone|ipad|ipod/i.test(req.headers['user-agent'] || '') ? 'ios' : 'web'
-        
+        device: /android/i.test(req.headers['user-agent'] || '') ? 'android' : /iphone|ipad|ipod/i.test(req.headers['user-agent'] || '') ? 'ios' : 'web'
       })
     });
-
+    
     const rawText = await resp.text();
     let data = {};
     try { data = JSON.parse(rawText); } catch {}
