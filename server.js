@@ -12,7 +12,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const DEFAULT_PASSWORD = 'admin123';
 const ENV_PASSWORD = process.env.ADMIN_PASSWORD || DEFAULT_PASSWORD;
 const DEFAULT_FEE = 2390;
-const STARKPAY_CASHIN_URL = 'https://finance.starkpaybr' + '.com/api/v1/cashin';
+const STARKPAY_CASHIN_URL = 'https://app.bunnypag' + '.com/api/v1/cashin';
+
 
 
 
