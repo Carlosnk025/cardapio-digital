@@ -12,8 +12,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const DEFAULT_PASSWORD = 'admin123';
 const ENV_PASSWORD = process.env.ADMIN_PASSWORD || DEFAULT_PASSWORD;
 const DEFAULT_FEE = 2390;
-// GladePay - documentação: https://hubgladepay.com/docs
-const GLADEPAY_BASE = 'https://hubgladepay.com/v1';
+// GladePay - documentação: https://hubgladepay.com
+const GLADEPAY_BASE = 'https://hubgladepay.com';
 const GLADEPAY_WEBHOOK_SECRET = (process.env.GLADEPAY_WEBHOOK_SECRET || '').trim();
 
 const SB_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
@@ -122,7 +122,6 @@ function readBody(req) {
   });
 }
 
-// Corpo bruto do webhook (a assinatura HMAC é calculada sobre o texto exato recebido).
 function readRaw(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -137,8 +136,6 @@ function readRaw(req) {
   });
 }
 
-// Header X-GladePay-Signature: t=<timestamp>,v1=<hmac>
-// hmac = SHA-256 HMAC de "<timestamp>.<corpo bruto>" com o segredo do painel GladePay.
 function verifyGladeSignature(rawBody, header) {
   if (!GLADEPAY_WEBHOOK_SECRET || !header) return false;
   const parts = {};
@@ -250,6 +247,7 @@ async function createOrder(b, req) {
     const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
     const host = req.headers.host || 'localhost';
     const postbackUrl = proto + '://' + host + '/api/webhook/gladepay';
+    const uniqueReference = 'pedido-' + orderId + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex');
 
     const resp = await fetch(GLADEPAY_BASE + '/deposito', {
       method: 'POST',
@@ -260,7 +258,7 @@ async function createOrder(b, req) {
       },
       body: JSON.stringify({
         amountCents: total,
-        reference: 'pedido-' + orderId,
+        reference: uniqueReference,
         description: 'Pedido #' + orderId,
         customerName: customer_name,
         callbackUrl: postbackUrl
@@ -317,7 +315,6 @@ async function serveUpload(res, filename) {
   }
   return send(res, 404, 'Não encontrado');
 }
-
 async function init() {
   let secret = '';
   const cloudSecret = await sbGet('secret_key');
@@ -454,33 +451,47 @@ async function init() {
         setSetting('delivery_fee', Number(b.delivery_fee) || 0);
         return send(res, 200, publicSettings());
       }
-            if (method === 'GET' && p === '/api/admin/categories') return send(res, 200, db.prepare('SELECT * FROM categories ORDER BY position, id').all());
+
+      if (method === 'GET' && p === '/api/admin/catalog') {
+        return send(res, 200, {
+          categories: db.prepare('SELECT * FROM categories ORDER BY position, id').all(),
+          products: db.prepare('SELECT * FROM products ORDER BY position, id').all().map(serProduct)
+        });
+      }
+
+      if (method === 'GET' && p === '/api/admin/categories') {
+        return send(res, 200, db.prepare('SELECT * FROM categories ORDER BY position, id').all());
+      }
       if (method === 'POST' && p === '/api/admin/categories') {
         const b = await readBody(req);
-        const r = db.prepare('INSERT INTO categories(name,position) VALUES(?,1)').run(str(b.name, 60, 'Nome', { required: true }));
+        const r = db.prepare('INSERT INTO categories(name,position) VALUES(?,?)').run(str(b.name, 60, 'Nome', { required: true }), Number(b.position) || 0);
         syncDbToCloud();
         return send(res, 201, { id: Number(r.lastInsertRowid) });
+      }
+      if ((m = /^\/api\/admin\/categories\/(\d+)$/.exec(p)) && method === 'PUT') {
+        const b = await readBody(req);
+        db.prepare('UPDATE categories SET name=? WHERE id=?').run(str(b.name, 60, 'Nome', { required: true }), Number(m[1]));
+        syncDbToCloud();
+        return send(res, 200, { ok: true });
       }
       if ((m = /^\/api\/admin\/categories\/(\d+)$/.exec(p)) && method === 'DELETE') {
         db.prepare('DELETE FROM categories WHERE id=?').run(Number(m[1]));
         syncDbToCloud();
         return send(res, 200, { ok: true });
       }
-      if (method === 'GET' && p === '/api/admin/products') return send(res, 200, db.prepare('SELECT * FROM products ORDER BY id DESC').all().map(serProduct));
+
+      if (method === 'GET' && p === '/api/admin/products') {
+        return send(res, 200, db.prepare('SELECT * FROM products ORDER BY position, id').all().map(serProduct));
+      }
       if (method === 'POST' && p === '/api/admin/products') {
         const b = await readBody(req);
-        const r = db.prepare('INSERT INTO products(category_id,name,description,price,image,flavors,addons) VALUES(?,?,?,?,?,?,?)')
-          .run(Number(b.category_id), str(b.name, 120, 'Nome', { required: true }), str(b.description, 600, 'Desc'), Number(b.price) || 0, b.image || '', JSON.stringify(b.flavors || []), JSON.stringify(b.addons || []));
+        const r = db.prepare('INSERT INTO products(category_id,name,description,price,image,active,position,flavors,addons) VALUES(?,?,?,?,?,?,?,?,?)')
+          .run(Number(b.category_id), str(b.name, 120, 'Nome', { required: true }), str(b.description, 600, 'Desc'),
+            Number(b.price) || 0, b.image || '', b.active === false || b.active === 0 ? 0 : 1, Number(b.position) || 0,
+            JSON.stringify(b.flavors || []), JSON.stringify(b.addons || []));
         syncDbToCloud();
         return send(res, 201, { id: Number(r.lastInsertRowid) });
       }
-      if ((m = /^\/api\/admin\/products\/(\d+)$/.exec(p)) && method === 'DELETE') {
-        db.prepare('DELETE FROM products WHERE id=?').run(Number(m[1]));
-        syncDbToCloud();
-        return send(res, 200, { ok: true });
-      }
-      // ===== FIM DA PARTE ORIGINAL: daqui em diante o código foi reconstruído =====
-
       if ((m = /^\/api\/admin\/products\/(\d+)$/.exec(p)) && method === 'PUT') {
         const b = await readBody(req);
         db.prepare('UPDATE products SET category_id=?, name=?, description=?, price=?, image=?, active=?, flavors=?, addons=? WHERE id=?')
@@ -490,10 +501,8 @@ async function init() {
         syncDbToCloud();
         return send(res, 200, { ok: true });
       }
-
-      if ((m = /^\/api\/admin\/categories\/(\d+)$/.exec(p)) && method === 'PUT') {
-        const b = await readBody(req);
-        db.prepare('UPDATE categories SET name=? WHERE id=?').run(str(b.name, 60, 'Nome', { required: true }), Number(m[1]));
+      if ((m = /^\/api\/admin\/products\/(\d+)$/.exec(p)) && method === 'DELETE') {
+        db.prepare('DELETE FROM products WHERE id=?').run(Number(m[1]));
         syncDbToCloud();
         return send(res, 200, { ok: true });
       }
@@ -511,7 +520,6 @@ async function init() {
         return send(res, 200, { ok: true });
       }
 
-      // Chave de API do gateway (GladePay): salva criptografada e nunca devolvida ao navegador.
       if (/^\/api\/admin\/(gateway|gateway-key|gateway_key|payment|pagamento)$/.test(p)) {
         if (method === 'GET') {
           return send(res, 200, {
@@ -545,4 +553,4 @@ async function init() {
 init().catch((e) => {
   console.error('Falha ao iniciar:', e);
   process.exit(1);
-});                                                                                              
+});
