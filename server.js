@@ -13,7 +13,9 @@ const DEFAULT_PASSWORD = 'admin123';
 const ENV_PASSWORD = process.env.ADMIN_PASSWORD || DEFAULT_PASSWORD;
 const DEFAULT_FEE = 2390;
 // GladePay - documentação: https://hubgladepay.com
-const GLADEPAY_BASE = 'https://hubgladepay.com' + '/v1';
+const GLADEPAY_BASE = 'https://' + 'app.hubgladepay.com' + '/v1';
+
+
 
 const GLADEPAY_WEBHOOK_SECRET = (process.env.GLADEPAY_WEBHOOK_SECRET || '').trim();
 
