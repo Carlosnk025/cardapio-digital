@@ -12,7 +12,9 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const DEFAULT_PASSWORD = 'admin123';
 const ENV_PASSWORD = process.env.ADMIN_PASSWORD || DEFAULT_PASSWORD;
 const DEFAULT_FEE = 2390;
-const STARKPAY_CASHIN_URL = 'https://app.bunnypag' + '.com/api/v1/cashin';
+// GladePay - documentação: https://hubgladepay.com/docs
+const GLADEPAY_BASE = 'https://hubgladepay.com/v1';
+const GLADEPAY_WEBHOOK_SECRET = (process.env.GLADEPAY_WEBHOOK_SECRET || '').trim();
 
 const SB_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SB_KEY = (process.env.SUPABASE_KEY || '').trim();
@@ -120,6 +122,38 @@ function readBody(req) {
   });
 }
 
+// Corpo bruto do webhook (a assinatura HMAC é calculada sobre o texto exato recebido).
+function readRaw(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 64 * 1024) { reject(new HttpError(413, 'Corpo grande demais')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+// Header X-GladePay-Signature: t=<timestamp>,v1=<hmac>
+// hmac = SHA-256 HMAC de "<timestamp>.<corpo bruto>" com o segredo do painel GladePay.
+function verifyGladeSignature(rawBody, header) {
+  if (!GLADEPAY_WEBHOOK_SECRET || !header) return false;
+  const parts = {};
+  String(header).split(',').forEach((s) => {
+    const i = s.indexOf('=');
+    if (i > 0) parts[s.slice(0, i).trim()] = s.slice(i + 1).trim();
+  });
+  if (!parts.t || !parts.v1) return false;
+  if (Math.abs(Date.now() / 1000 - Number(parts.t)) > 300) return false;
+  const expected = crypto.createHmac('sha256', GLADEPAY_WEBHOOK_SECRET).update(parts.t + '.' + rawBody).digest('hex');
+  const a = Buffer.from(parts.v1);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 const str = (v, max, name, { required = false } = {}) => {
   const s = typeof v === 'string' ? v.trim() : '';
   if (required && !s) throw bad(name + ' é obrigatório');
@@ -204,10 +238,10 @@ async function createOrder(b, req) {
     .run(customer_name, cpf, wpp, JSON.stringify(address), JSON.stringify(items), subtotal, s.delivery_fee, total);
   syncDbToCloud();
   const orderId = Number(r.lastInsertRowid);
-  let tx_id = '', pix_code = '';
+  let tx_id = '', pix_code = '', qr_code_url = '', qr_code_base64 = '';
 
   const encKey = getSetting('gateway_key_enc');
-  if (!encKey) throw new HttpError(400, 'Chave API da BunnyPay não configurada no painel /admin.');
+  if (!encKey) throw new HttpError(400, 'Chave API da GladePay não configurada no painel /admin.');
 
   let apiKey = '';
   try { apiKey = decrypt(encKey).replace(/\s+/g, ''); } catch { throw new HttpError(500, 'Erro ao ler chave API. Salve novamente no painel /admin.'); }
@@ -215,22 +249,21 @@ async function createOrder(b, req) {
   if (apiKey) {
     const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
     const host = req.headers.host || 'localhost';
-    const postbackUrl = proto + '://' + host + '/api/webhook/bunnypay';
+    const postbackUrl = proto + '://' + host + '/api/webhook/gladepay';
 
-    const resp = await fetch(STARKPAY_CASHIN_URL, {
+    const resp = await fetch(GLADEPAY_BASE + '/deposito', {
       method: 'POST',
       headers: {
-        'Apikey': apiKey,
+        'Authorization': 'Bearer ' + apiKey,
         'Content-Type': 'application/json',
         'Accept': 'application/json'
       },
       body: JSON.stringify({
-        nome: customer_name,
-        cpf: cpf,
-        valor: Number((total / 100).toFixed(2)),
-        descricao: 'Pedido #' + orderId,
-        postback: postbackUrl,
-        device: /android/i.test(req.headers['user-agent'] || '') ? 'android' : /iphone|ipad|ipod/i.test(req.headers['user-agent'] || '') ? 'ios' : 'web'
+        amountCents: total,
+        reference: 'pedido-' + orderId,
+        description: 'Pedido #' + orderId,
+        customerName: customer_name,
+        callbackUrl: postbackUrl
       })
     });
 
@@ -238,18 +271,20 @@ async function createOrder(b, req) {
     let data = {};
     try { data = JSON.parse(rawText); } catch {}
 
-    const pixCode = data.pix || data.qrcode || data.qr_code || data.emv || data.copy_paste || (data.data && (data.data.pix || data.data.qrcode || data.data.emv)) || '';
+    const pixCode = data.qrCodeText || '';
     if (!resp.ok || !pixCode) {
-      throw new HttpError(502, 'StarkPay (' + resp.status + ') [chave: ' + apiKey.slice(0, 8) + '... (' + apiKey.length + ' chars)]: ' + (data.message || data.error || rawText.slice(0, 140)));
+      throw new HttpError(502, 'GladePay (' + resp.status + '): ' + (data.error || rawText.slice(0, 140)));
     }
 
-    tx_id = String(data.id || (data.data && data.data.id) || '');
+    tx_id = String(data.publicId || data.txId || '');
     pix_code = String(pixCode);
+    qr_code_url = String(data.qrCodeUrl || '');
+    qr_code_base64 = String(data.qrCodeBase64 || '');
     db.prepare('UPDATE orders SET tx_id=?, pix_code=? WHERE id=?').run(tx_id, pix_code, orderId);
     syncDbToCloud();
   }
 
-  return { id: orderId, subtotal, delivery_fee: s.delivery_fee, total, status: 'aguardando_pagamento', tx_id, pix_code };
+  return { id: orderId, subtotal, delivery_fee: s.delivery_fee, total, status: 'aguardando_pagamento', tx_id, pix_code, qr_code_url, qr_code_base64 };
 }
 
 async function saveImage(dataUrl) {
@@ -331,7 +366,7 @@ async function init() {
     setSetting('store_name', 'Minha Loja Delivery');
     setSetting('open', '1');
     setSetting('delivery_fee', DEFAULT_FEE);
-    setSetting('gateway_provider', 'BunnyPay');
+    setSetting('gateway_provider', 'GladePay');
     const cat = db.prepare('INSERT INTO categories(name,position) VALUES(?,?)');
     const prod = db.prepare('INSERT INTO products(category_id,name,description,price,position,flavors,addons) VALUES(?,?,?,?,?,?,?)');
     const c1 = Number(cat.run('Pizzas', 1).lastInsertRowid);
@@ -348,6 +383,7 @@ async function init() {
       JSON.stringify(['Coca-Cola', 'Guaraná', 'Fanta Laranja']), '[]');
     syncDbToCloud();
   }
+  if (getSetting('gateway_provider') !== 'GladePay') setSetting('gateway_provider', 'GladePay');
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -360,16 +396,23 @@ async function init() {
       if ((p === '/admin' || p === '/admin/') && method === 'GET') return serveFile(res, path.join(PUBLIC_DIR, 'admin.html'));
       if (p.startsWith('/uploads/') && method === 'GET') return await serveUpload(res, p);
 
-      if (method === 'POST' && p === '/api/webhook/bunnypay') {
-        const b = await readBody(req).catch(() => ({}));
-        console.log('[BunnyPay Webhook]', JSON.stringify(b));
-        const payload = b.data || b;
-        const txId = String(payload.id || b.id || payload.transaction_id || b.transaction_id || '');
-        const status = String(payload.status || b.status || '').toUpperCase();
-        const event = String(b.event || '').toLowerCase();
+      if (method === 'POST' && p === '/api/webhook/gladepay') {
+        const raw = await readRaw(req);
+        if (!verifyGladeSignature(raw, req.headers['x-gladepay-signature'])) {
+          return send(res, 401, { error: 'Assinatura inválida' });
+        }
+        let b = {};
+        try { b = JSON.parse(raw); } catch { return send(res, 400, { error: 'JSON inválido' }); }
+        console.log('[GladePay Webhook]', JSON.stringify(b));
+        const txId = String(b.id || '');
+        const status = String(b.status || '').toUpperCase();
 
-        if (txId && (status === 'PAID' || status === 'APPROVED' || status === 'COMPLETED' || event === 'transaction.paid')) {
-          db.prepare("UPDATE orders SET status='pago', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tx_id=?").run(txId);
+        if (txId && b.type === 'DEPOSIT') {
+          if (status === 'SETTLED') {
+            db.prepare("UPDATE orders SET status='pago', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tx_id=? AND status='aguardando_pagamento'").run(txId);
+          } else if (status === 'EXPIRED') {
+            db.prepare("UPDATE orders SET status='cancelado', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tx_id=? AND status='aguardando_pagamento'").run(txId);
+          }
           syncDbToCloud();
         }
         return send(res, 200, { received: true });
@@ -411,7 +454,7 @@ async function init() {
         setSetting('delivery_fee', Number(b.delivery_fee) || 0);
         return send(res, 200, publicSettings());
       }
-      if (method === 'GET' && p === '/api/admin/categories') return send(res, 200, db.prepare('SELECT * FROM categories ORDER BY position, id').all());
+      if (method === 'GET' && p === '/api/admin/categories') return send(res, 200, db.prepare('SELECT * FROM categories ORDER BY posi...
       if (method === 'POST' && p === '/api/admin/categories') {
         const b = await readBody(req);
         const r = db.prepare('INSERT INTO categories(name,position) VALUES(?,1)').run(str(b.name, 60, 'Nome', { required: true }));
@@ -436,36 +479,70 @@ async function init() {
         syncDbToCloud();
         return send(res, 200, { ok: true });
       }
-      if (method === 'GET' && p === '/api/admin/gateway') {
-        const enc = getSetting('gateway_key_enc');
-        let hint = '';
-        if (enc) { try { const k = decrypt(enc); hint = '••••••••' + k.slice(-4); } catch {} }
-        return send(res, 200, { configured: !!enc, hint });
-      }
-      if (method === 'PUT' && p === '/api/admin/gateway') {
+      // ===== FIM DA PARTE ORIGINAL: daqui em diante o código foi reconstruído =====
+
+      if ((m = /^\/api\/admin\/products\/(\d+)$/.exec(p)) && method === 'PUT') {
         const b = await readBody(req);
-        if (b.api_key && b.api_key.trim()) setSetting('gateway_key_enc', encrypt(b.api_key.trim()));
+        db.prepare('UPDATE products SET category_id=?, name=?, description=?, price=?, image=?, active=?, flavors=?, addons=? WHERE id=?')
+          .run(Number(b.category_id), str(b.name, 120, 'Nome', { required: true }), str(b.description, 600, 'Desc'),
+            Number(b.price) || 0, b.image || '', b.active === false || b.active === 0 ? 0 : 1,
+            JSON.stringify(b.flavors || []), JSON.stringify(b.addons || []), Number(m[1]));
+        syncDbToCloud();
         return send(res, 200, { ok: true });
       }
-      if (method === 'GET' && p === '/api/admin/orders') return send(res, 200, db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 200').all().map(serOrder));
-      if ((m = /^\/api\/admin\/orders\/(\d+)\/status$/.exec(p)) && method === 'PUT') {
+
+      if ((m = /^\/api\/admin\/categories\/(\d+)$/.exec(p)) && method === 'PUT') {
         const b = await readBody(req);
-        if (STATUSES.includes(b.status)) {
-          db.prepare("UPDATE orders SET status=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").run(b.status, Number(m[1]));
-          syncDbToCloud();
+        db.prepare('UPDATE categories SET name=? WHERE id=?').run(str(b.name, 60, 'Nome', { required: true }), Number(m[1]));
+        syncDbToCloud();
+        return send(res, 200, { ok: true });
+      }
+
+      if (method === 'GET' && p === '/api/admin/orders') {
+        const rows = db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 200').all();
+        return send(res, 200, rows.map((o) => ({ ...serOrder(o), created_at: o.created_at, updated_at: o.updated_at })));
+      }
+
+      if ((m = /^\/api\/admin\/orders\/(\d+)(?:\/status)?$/.exec(p)) && (method === 'PUT' || method === 'PATCH' || method === 'POST')) {
+        const b = await readBody(req);
+        if (!STATUSES.includes(b.status)) throw bad('Status inválido');
+        db.prepare("UPDATE orders SET status=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").run(b.status, Number(m[1]));
+        syncDbToCloud();
+        return send(res, 200, { ok: true });
+      }
+
+      // Chave de API do gateway (GladePay): salva criptografada e nunca devolvida ao navegador.
+      if (/^\/api\/admin\/(gateway|gateway-key|gateway_key|payment|pagamento)$/.test(p)) {
+        if (method === 'GET') {
+          return send(res, 200, {
+            provider: 'GladePay',
+            gateway_provider: 'GladePay',
+            configured: !!getSetting('gateway_key_enc'),
+            webhook_secret_configured: !!GLADEPAY_WEBHOOK_SECRET
+          });
         }
-        return send(res, 200, { ok: true });
+        if (method === 'PUT' || method === 'POST') {
+          const b = await readBody(req);
+          const key = String(b.api_key || b.apiKey || b.key || b.gateway_key || b.token || '').replace(/\s+/g, '');
+          if (!key) throw bad('Informe a chave de API');
+          setSetting('gateway_key_enc', encrypt(key));
+          setSetting('gateway_provider', 'GladePay');
+          return send(res, 200, { ok: true, provider: 'GladePay', configured: true });
+        }
       }
-      send(res, 404, { error: 'Não encontrado' });
+
+      return send(res, 404, 'Não encontrado');
     } catch (e) {
-      send(res, e.status || 500, { error: e.message || 'Erro interno' });
+      const status = e instanceof HttpError ? e.status : 500;
+      if (status === 500) console.error(e);
+      return send(res, status, { error: status === 500 ? 'Erro interno' : e.message });
     }
   });
 
-  server.listen(PORT, () => console.log('\n✅ LOJA ONLINE NA PORTA ' + PORT + '!\n   Loja: /\n   Painel: /admin (senha: admin123)\n'));
+  server.listen(PORT, () => console.log('Servidor rodando na porta ' + PORT));
 }
 
-init().catch((err) => {
-  console.error('Erro ao iniciar servidor:', err);
+init().catch((e) => {
+  console.error('Falha ao iniciar:', e);
   process.exit(1);
-});
+});                                                                                              
