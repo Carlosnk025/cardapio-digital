@@ -454,7 +454,7 @@ async function init() {
         setSetting('delivery_fee', Number(b.delivery_fee) || 0);
         return send(res, 200, publicSettings());
       }
-      if (method === 'GET' && p === '/api/admin/categories') return send(res, 200, db.prepare('SELECT * FROM categories ORDER BY posi...
+            if (method === 'GET' && p === '/api/admin/categories') return send(res, 200, db.prepare('SELECT * FROM categories ORDER BY position, id').all());
       if (method === 'POST' && p === '/api/admin/categories') {
         const b = await readBody(req);
         const r = db.prepare('INSERT INTO categories(name,position) VALUES(?,1)').run(str(b.name, 60, 'Nome', { required: true }));
