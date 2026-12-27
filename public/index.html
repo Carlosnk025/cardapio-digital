@@ -166,7 +166,7 @@
   </div>
 </div>
 <script>
-let STORE = { settings: { delivery_fee: 2390, mp_public_key: '' }, categories: [] };
+ let STORE = { settings: { delivery_fee: 2390, mp_public_key: '' }, categories: [] };
 let CART = [], CUR = null, CUR_QTY = 1, POLL = null;
 let PAY_METHOD = 'pix', mpInstance = null, mpCardForm = null;
 const fmt = (c) => 'R$ ' + (c / 100).toFixed(2).replace('.', ',');
@@ -273,8 +273,7 @@ function updateInstallmentOptions(totalCents) {
     sel.appendChild(opt);
   }
 }
-
-function openCart() {
+ function openCart() {
   const box = document.getElementById('cartItems');
   box.innerHTML = CART.map((it, idx) => '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f3f4f6;font-size:13px"><div><strong>' + it.qty + 'x ' + it.name + '</strong>' + (it.flavor?' ('+it.flavor+')':'') + '<br><span style="color:#6b7280">' + it.addons.join(', ') + '</span></div><div><strong>' + fmt(it.unit*it.qty) + '</strong> <button onclick="CART.splice(' + idx + ',1);updateCartBar();CART.length?openCart():closeModal(\'cartModal\')" style="color:red;border:none;background:none;margin-left:6px">✕</button></div></div>').join('');
   const sub = CART.reduce((t, i) => t + i.unit * i.qty, 0);
@@ -349,4 +348,58 @@ async function submitOrder() {
       if (!mpCardForm) throw new Error('Integração de cartão não configurada no painel.');
       const selectedInstallments = Number(document.getElementById('form-checkout__installments').value || 1);
       if (selectedInstallments < 1 || selectedInstallments > 3) throw new Error('Parcelamento permitido apenas em até 3x sem juros.');
-      
+      const formData = await mpCardForm.createCardToken();
+      cardTokenData = { token: formData.token, installments: selectedInstallments, payment_method_id: formData.paymentMethodId || '', issuer_id: formData.issuerId || '' };
+    }
+    const body = {
+      payment_method: PAY_METHOD,
+      card_data: cardTokenData,
+      customer_name: document.getElementById('fName').value,
+      cpf: cpfClean,
+      whatsapp: document.getElementById('fWpp').value,
+      address: { street: document.getElementById('fStreet').value, number: document.getElementById('fNum').value, neighborhood: document.getElementById('fNeigh').value, city: document.getElementById('fCity').value, complement: document.getElementById('fComp').value },
+      items: CART
+    };
+    const r = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Erro ao processar pedido');
+    CART.length = 0;
+    updateCartBar();
+    closeModal('cartModal');
+    if (PAY_METHOD === 'pix') {
+      if (data.pix_code) {
+        document.getElementById('pixVal').textContent = fmt(data.total);
+        document.getElementById('pixText').textContent = data.pix_code;
+        document.getElementById('qrImg').src = ['https://api.qrserver', 'com/v1/create-qr-code/?size=220x220&data='].join('.') + encodeURIComponent(data.pix_code);
+        document.getElementById('pixModal').classList.add('open');
+        startPoll(data.id);
+      } else { alert('Pedido #' + data.id + ' recebido!'); }
+    } else {
+      if (data.status === 'pago' || data.status === 'approved') alert('✅ Pagamento aprovado! Pedido #' + data.id + ' confirmado.');
+      else alert('⏳ Pedido #' + data.id + ' enviado para análise do cartão. Status: ' + (data.status || 'pendente'));
+    }
+  } catch (e) { alert(e.message); }
+  finally { btn.disabled = false; btn.textContent = PAY_METHOD === 'pix' ? 'Gerar Pix e Finalizar Pedido' : 'Continuar e Pagar com Cartão'; }
+}
+
+function copyPix() { navigator.clipboard.writeText(document.getElementById('pixText').textContent); alert('Código Pix copiado! Cole na opção Pix Copia e Cola do seu banco.'); }
+
+function startPoll(id) {
+  clearInterval(POLL);
+  POLL = setInterval(async () => {
+    const r = await fetch('/api/orders/' + id + '/status');
+    const d = await r.json();
+    if (d.status === 'pago') {
+      clearInterval(POLL);
+      const b = document.getElementById('pixStatusBadge');
+      b.style.background = '#d1fae5'; b.style.color = '#059669';
+      b.textContent = '✅ Pagamento Confirmado!';
+    }
+  }, 4000);
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+load();
+</script>
+</body>
+</html>
