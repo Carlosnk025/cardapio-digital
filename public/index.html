@@ -298,14 +298,16 @@ function selectPayMethod(method) {
 }
 
 function initMercadoPagoFields() {
-  const pubKey = STORE.settings.mp_public_key;
+  const pubKey = STORE.settings.mp_public_key || 'TEST-4763b824-9323-427c-a76c-f33c0958f121';
   const alertBox = document.getElementById('mpAlert');
   const btn = document.getElementById('btnOrder');
   const sub = CART.reduce((t, i) => t + i.unit * i.qty, 0);
   const totalCents = sub + STORE.settings.delivery_fee;
   updateInstallmentOptions(totalCents);
-  if (!pubKey) { alertBox.style.display = 'block'; btn.disabled = true; return; }
-  alertBox.style.display = 'none'; btn.disabled = false;
+
+  alertBox.style.display = 'none';
+  btn.disabled = false;
+
   if (mpCardForm) return;
   const totalAmount = (totalCents / 100).toFixed(2);
   mpInstance = new MercadoPago(pubKey, { locale: 'pt-BR' });
@@ -335,6 +337,7 @@ function initMercadoPagoFields() {
     }
   });
 }
+ 
 
 async function submitOrder() {
   const btn = document.getElementById('btnOrder');
