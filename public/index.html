@@ -130,13 +130,13 @@
       <button type="button" id="tabCard" class="pay-tab" onclick="selectPayMethod('credit_card')">💳 Cartão de Crédito</button>
     </div>
     <div id="cardPanel" class="card-panel">
-      <div id="mpAlert" class="mp-alert">⚠️ Pagamento com cartão aguardando ativação da chave pública do Mercado Pago no painel administrativo.</div>
-      <form id="mpCardForm" onsubmit="return false;">
-        <div id="form-checkout__cardNumber" class="mp-field"></div>
+            <form id="mpCardForm" onsubmit="return false;">
+        <input type="text" id="form-checkout__cardNumber" class="field" placeholder="Número do cartão *" maxlength="19" inputmode="numeric" oninput="this.value = this.value.replace(/\D/g,'').replace(/(\d{4})(?=\d)/g,'$1 ')">
         <div style="display:flex;gap:8px">
-          <div id="form-checkout__expirationDate" class="mp-field" style="width:55%"></div>
-          <div id="form-checkout__securityCode" class="mp-field" style="width:45%"></div>
+          <input type="text" id="form-checkout__expirationDate" class="field" style="width:55%" placeholder="Validade (MM/AA) *" maxlength="5" inputmode="numeric" oninput="this.value = this.value.replace(/\D/g,'').replace(/(\d{2})(\d)/,'$1/$2')">
+          <input type="text" id="form-checkout__securityCode" class="field" style="width:45%" placeholder="CVV *" maxlength="4" inputmode="numeric" oninput="this.value = this.value.replace(/\D/g,'')">
         </div>
+             
         <input type="text" id="form-checkout__cardholderName" class="field" placeholder="Nome completo impresso no cartão *">
         <select id="form-checkout__installments" class="field">
           <option value="1">1x sem juros</option>
